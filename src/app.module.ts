@@ -13,6 +13,7 @@ import { GerenciarFormasPagamento } from '@application/use-cases/GerenciarFormas
 import { GerenciarConfig } from '@application/use-cases/GerenciarConfig';
 import { SchedulerService } from '@application/services/SchedulerService';
 import { DocumentacaoController } from './app/documentacao.controller';
+import { HealthMonitorModule } from './health-monitor/health-monitor.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { DocumentacaoController } from './app/documentacao.controller';
       isGlobal: true,
       envFilePath: '.env',
     }),
+    HealthMonitorModule,
   ],
   controllers: [HealthController, DocumentacaoController],
   providers: [

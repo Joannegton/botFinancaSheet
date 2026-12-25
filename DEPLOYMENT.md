@@ -87,3 +87,28 @@ nestJs/
 ```
 
 ---
+
+---
+
+## 🩺 Monitor de saúde (VPS)
+
+Cron interno checa auth, portfólio, Morada (`/healthz`) e Postgres (TCP),
+alerta no Telegram só quando algo cai (após `HEALTH_FAILURE_THRESHOLD`
+falhas seguidas) e quando recupera. Com `GEMINI_API_KEY`, o Gemini resume
+a falha; sem chave, o alerta sai só com status/latência. Nenhum log cru
+vai para a IA (filtro de segredos) e não há Docker socket montado.
+
+Na VPS, o container precisa estar na rede externa `backend` para alcançar
+`auth-server`, `portfolio-app` e `postgres-central` pelo nome. No compose
+da stack (`/srv/stacks/bot-financa`), adicione ao serviço:
+
+```yaml
+    networks:
+      - backend
+networks:
+  backend:
+    external: true
+```
+
+Variáveis: ver bloco "Monitor de saúde" no `.env.example`.
+Desligar: `HEALTH_MONITOR_ENABLED=false`.
