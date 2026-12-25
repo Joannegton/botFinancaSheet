@@ -15,18 +15,21 @@ export type FetchFn = (
 
 const defaultFetch: FetchFn = (url, init) => fetch(url, init);
 
-/** Checagem HTTP simples: qualquer status < 500 conta como "de pé". */
+/** Checagem HTTP leve em endpoint dedicado de saúde quando existe
+ * (Morada /healthz, auth /auth/public-key) ou HEAD na raiz (portfólio,
+ * sem baixar/renderizar a página inteira). Status < 500 = "de pé". */
 export async function checkHttp(
   name: string,
   url: string,
   timeoutMs: number,
   fetchFn: FetchFn = defaultFetch,
+  method: 'GET' | 'HEAD' = 'GET',
 ): Promise<CheckResult> {
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchFn(url, { method: 'GET', signal: controller.signal });
+    const res = await fetchFn(url, { method, signal: controller.signal });
     const ok = res.status < 500;
     return {
       name,

@@ -18,6 +18,8 @@ services:
       # Credenciais Google (read-only para segurança)
       - ./config/service-account.json:/app/config/service-account.json:ro
       - ./logs:/app/logs
+      # Histórico do monitor de saúde (uptime/latência)
+      - ./data:/app/data
     networks:
       - app-network
     logging:

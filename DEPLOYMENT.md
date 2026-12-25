@@ -122,3 +122,23 @@ networks:
 
 Variáveis: ver bloco "Monitor de saúde" no `.env.example`.
 Desligar: `HEALTH_MONITOR_ENABLED=false`.
+
+
+### Monitoramento profissional
+
+- Checagens leves em endpoints dedicados: auth `/auth/public-key`,
+  Morada `/healthz`, portfólio via `HEAD /` (sem renderizar a home),
+  Postgres via TCP. Custo quase zero pras aplicações, mesmo a cada
+  5 minutos; alerta só após `HEALTH_FAILURE_THRESHOLD` falhas seguidas.
+- Histórico em JSONL local (`HEALTH_HISTORY_FILE`, retenção
+  `HEALTH_HISTORY_RETENTION_DAYS`): monte volume em `/app/data` na
+  stack pra sobreviver a restart/recreate. Sem banco novo nem Sheets.
+- Comando `/saude` (ou `/status`) no Telegram: status atual +
+  uptime, latência média/p95 e quedas em 24h e 7 dias.
+- Resumo diário opcional: `HEALTH_DAILY_SUMMARY_CRON` (ex.
+  `0 0 9 * * *`, fuso America/Sao_Paulo). Vazio = desligado.
+- Dead-man switch opcional (`HEALTH_DEADMAN_URL`, estilo
+  healthchecks.io): o bot pinga a URL a cada ciclo e `<url>/fail`
+  com alvo down. Se a VPS inteira cair, o ping para e o serviço
+  externo avisa — único jeito de detectar a queda da própria VPS.
+  A URL é secreta: só no `.env` da stack.
