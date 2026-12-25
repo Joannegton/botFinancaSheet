@@ -8,7 +8,7 @@ import {
   checkTcp,
   evaluateTransitions,
 } from './health-checks';
-import { GeminiSummaryService } from './gemini-summary.service';
+import { OpencodeSummaryService } from './opencode-summary.service';
 import { redactSecrets } from './redact';
 
 /**
@@ -18,7 +18,7 @@ import { redactSecrets } from './redact';
  *   portfólio, Morada (/healthz público) e Postgres (TCP).
  * - Sem Docker socket: só HTTP/TCP, nada de root no host.
  * - Alerta no Telegram só em transição (caiu após N falhas / recuperou).
- * - Gemini resume só na queda; sem chave, alerta sai sem resumo.
+ * - OpenCode CLI resume só na queda; sem CLI, alerta sai sem resumo.
  * - Desligável com HEALTH_MONITOR_ENABLED=false.
  */
 @Injectable()
@@ -30,7 +30,7 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly config: ConfigService,
-    private readonly gemini: GeminiSummaryService,
+    private readonly opencode: OpencodeSummaryService,
   ) {}
 
   onModuleInit(): void {
@@ -67,7 +67,7 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
       const transitions = evaluateTransitions(results, this.states, threshold);
       for (const transition of transitions) {
         if (transition.kind === 'down') {
-          const summary = await this.gemini.summarizeFailure(results);
+          const summary = await this.opencode.summarizeFailure(results);
           await this.sendTelegram(this.formatDown(results, summary));
         } else {
           await this.sendTelegram(

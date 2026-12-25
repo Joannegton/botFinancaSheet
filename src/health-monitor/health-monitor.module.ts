@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { GeminiSummaryService } from './gemini-summary.service';
 import { HealthMonitorService } from './health-monitor.service';
+import { OpencodeSummaryService } from './opencode-summary.service';
 
 @Module({
-  providers: [HealthMonitorService, GeminiSummaryService],
+  providers: [HealthMonitorService, OpencodeSummaryService],
   exports: [HealthMonitorService],
 })
 export class HealthMonitorModule {}
