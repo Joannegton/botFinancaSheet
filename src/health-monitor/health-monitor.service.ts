@@ -1,6 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as cron from 'node-cron';
+import { promises as fs } from 'fs';
+import * as path from 'path';
 import {
   CheckResult,
   TargetState,
@@ -8,16 +10,36 @@ import {
   checkTcp,
   evaluateTransitions,
 } from './health-checks';
+import {
+  HealthEvent,
+  deadManPingUrl,
+  formatDailySummary,
+  formatStatus,
+  parseHistory,
+  pruneHistory,
+  serializeEvents,
+  summarize,
+  toEvent,
+} from './health-metrics';
 import { OpencodeSummaryService } from './opencode-summary.service';
 import { redactSecrets } from './redact';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Monitor de saúde das aplicações da VPS.
  *
- * - Cron (node-cron, mesmo padrão do SchedulerService) checa auth,
- *   portfólio, Morada (/healthz público) e Postgres (TCP).
+ * - Cron checa auth (/auth/public-key), portfólio (HEAD /, sem
+ *   renderizar a página), Morada (/healthz público) e Postgres (TCP).
+ *   Endpoints leves/dedicados: custo quase zero pras aplicações.
  * - Sem Docker socket: só HTTP/TCP, nada de root no host.
- * - Alerta no Telegram só em transição (caiu após N falhas / recuperou).
+ * - Histórico JSONL local (HEALTH_HISTORY_FILE) com retenção;
+ *   métricas de uptime/latência (média e p95)/quedas em 24h e 7d.
+ * - Alerta no Telegram só em transição; comando /saude mostra status
+ *   + métricas; resumo diário opcional (HEALTH_DAILY_SUMMARY_CRON).
+ * - Dead-man switch opcional (HEALTH_DEADMAN_URL, estilo
+ *   healthchecks.io): ping a cada ciclo, `/fail` com alvo down. Se a
+ *   VPS inteira cair, o ping para e o serviço externo avisa.
  * - OpenCode CLI resume só na queda; sem CLI, alerta sai sem resumo.
  * - Desligável com HEALTH_MONITOR_ENABLED=false.
  */
@@ -25,7 +47,10 @@ import { redactSecrets } from './redact';
 export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(HealthMonitorService.name);
   private task: cron.ScheduledTask | null = null;
+  private dailyTask: cron.ScheduledTask | null = null;
   private readonly states = new Map<string, TargetState>();
+  private history: HealthEvent[] = [];
+  private lastResults: CheckResult[] = [];
   private running = false;
 
   constructor(
@@ -33,11 +58,12 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
     private readonly opencode: OpencodeSummaryService,
   ) {}
 
-  onModuleInit(): void {
+  async onModuleInit(): Promise<void> {
     if (this.config.get<string>('HEALTH_MONITOR_ENABLED') === 'false') {
       this.logger.log('🩺 Monitor de saúde desativado (HEALTH_MONITOR_ENABLED=false)');
       return;
     }
+    await this.loadHistory();
     const expression =
       this.config.get<string>('HEALTH_MONITOR_CRON') || '0 */5 * * * *';
     if (!cron.validate(expression)) {
@@ -47,19 +73,39 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
     this.task = cron.schedule(expression, () => {
       void this.runOnce();
     });
-    this.logger.log(`🩺 Monitor de saúde ativo (cron: ${expression})`);
+    this.logger.log(
+      `🩺 Monitor de saúde ativo (cron: ${expression}, histórico: ${this.historyFile()})`,
+    );
+    const dailyCron = this.config.get<string>('HEALTH_DAILY_SUMMARY_CRON');
+    if (dailyCron) {
+      if (cron.validate(dailyCron)) {
+        this.dailyTask = cron.schedule(
+          dailyCron,
+          () => {
+            void this.sendDailySummary();
+          },
+          { timezone: 'America/Sao_Paulo' },
+        );
+        this.logger.log(`🩺 Resumo diário de saúde ativo (cron: ${dailyCron})`);
+      } else {
+        this.logger.error(`HEALTH_DAILY_SUMMARY_CRON inválido: ${dailyCron}`);
+      }
+    }
   }
 
   onModuleDestroy(): void {
     this.task?.stop();
+    this.dailyTask?.stop();
   }
 
-  /** Um ciclo completo de checagem + alertas de transição. */
+  /** Um ciclo completo: checagem, histórico, alertas e dead-man ping. */
   async runOnce(): Promise<CheckResult[]> {
-    if (this.running) return [];
+    if (this.running) return this.lastResults;
     this.running = true;
     try {
       const results = await this.checkAll();
+      this.lastResults = results;
+      await this.recordHistory(results);
       const threshold = Math.max(
         1,
         Number(this.config.get<string>('HEALTH_FAILURE_THRESHOLD') || 2),
@@ -75,9 +121,80 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
           );
         }
       }
+      const anyDown = [...this.states.values()].some((s) => s.alertedDown);
+      await this.pingDeadMan(anyDown);
       return results;
     } finally {
       this.running = false;
+    }
+  }
+
+  /** Texto do comando /saude: status atual + métricas 24h/7d. */
+  async getStatusMessage(): Promise<string> {
+    const current =
+      this.lastResults.length > 0 ? this.lastResults : await this.runOnce();
+    const now = new Date();
+    return formatStatus(
+      current,
+      summarize(this.history, DAY_MS, now),
+      summarize(this.history, 7 * DAY_MS, now),
+    );
+  }
+
+  async sendDailySummary(): Promise<void> {
+    const metrics = summarize(this.history, DAY_MS, new Date());
+    await this.sendTelegram(formatDailySummary(metrics));
+  }
+
+  private historyFile(): string {
+    return (
+      this.config.get<string>('HEALTH_HISTORY_FILE') ||
+      path.join(process.cwd(), 'data', 'health-history.jsonl')
+    );
+  }
+
+  private retentionDays(): number {
+    return Math.max(
+      1,
+      Number(this.config.get<string>('HEALTH_HISTORY_RETENTION_DAYS') || 30),
+    );
+  }
+
+  private async loadHistory(): Promise<void> {
+    try {
+      const content = await fs.readFile(this.historyFile(), 'utf8');
+      this.history = pruneHistory(parseHistory(content), this.retentionDays(), new Date());
+      this.logger.log(`🩺 Histórico de saúde carregado: ${this.history.length} checagens`);
+    } catch {
+      this.history = [];
+    }
+  }
+
+  private async recordHistory(results: CheckResult[]): Promise<void> {
+    const now = new Date();
+    const events = results.map((r) => toEvent(r, now));
+    this.history = pruneHistory([...this.history, ...events], this.retentionDays(), now);
+    try {
+      const file = this.historyFile();
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.appendFile(file, serializeEvents(events), 'utf8');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'erro desconhecido';
+      this.logger.warn(`Não consegui gravar histórico de saúde: ${redactSecrets(msg, 200)}`);
+    }
+  }
+
+  /** Ping externo; URL é segredo (UUID), nunca logar. */
+  private async pingDeadMan(anyDown: boolean): Promise<void> {
+    const base = this.config.get<string>('HEALTH_DEADMAN_URL');
+    if (!base) return;
+    try {
+      await fetch(deadManPingUrl(base, anyDown), {
+        method: 'GET',
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      this.logger.warn('Dead-man switch: ping externo falhou (sem detalhe)');
     }
   }
 
@@ -95,10 +212,9 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
     const pgHost =
       this.config.get<string>('HEALTH_POSTGRES_HOST') || 'postgres-central';
     const pgPort = Number(this.config.get<string>('HEALTH_POSTGRES_PORT') || 5432);
-
     const results = await Promise.all([
       checkHttp('auth', authUrl, timeoutMs),
-      checkHttp('portifolio', portfolioUrl, timeoutMs),
+      checkHttp('portifolio', portfolioUrl, timeoutMs, undefined, 'HEAD'),
       checkHttp('morada', moradaUrl, timeoutMs),
       checkTcp('postgres', pgHost, pgPort, timeoutMs),
     ]);
@@ -115,9 +231,7 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
       (r) => `${r.ok ? '✅' : '🔴'} ${r.name} — ${r.detail} (${r.latencyMs}ms)`,
     );
     let message = `🚨 *Saúde das aplicações*\n\n${lines.join('\n')}`;
-    if (summary) {
-      message += `\n\n🤖 ${summary}`;
-    }
+    if (summary) message += `\n\n🤖 ${summary}`;
     return redactSecrets(message, 3500);
   }
 
@@ -131,7 +245,6 @@ export class HealthMonitorService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     try {
-      // Token vai na URL da API do Telegram; nunca logar essa URL.
       const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

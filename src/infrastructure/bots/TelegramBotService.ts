@@ -12,6 +12,7 @@ import { FormaPagamento } from '@domain/value-objects/FormaPagamento';
 import { TipoGasto } from '@domain/value-objects/TipoGasto';
 import { Valor } from '@domain/value-objects/Valor';
 import { Gasto } from '@domain/entities/Gasto';
+import { HealthMonitorService } from '../../health-monitor/health-monitor.service';
 
 interface SessionData {
   step?:
@@ -41,6 +42,7 @@ export class TelegramBotService implements OnModuleInit {
     private readonly gerenciarFormasPagamento: GerenciarFormasPagamento,
     private readonly gerenciarConfig: GerenciarConfig,
     private readonly schedulerService: SchedulerService,
+    private readonly healthMonitor: HealthMonitorService,
   ) {}
 
   async onModuleInit() {
@@ -263,6 +265,20 @@ export class TelegramBotService implements OnModuleInit {
     this.bot.command('config', async (ctx) => {
       await this.configurarDiaInicio(ctx);
     });
+
+    // Status das aplicações da VPS (mesma autorização do bot)
+    const saude = async (ctx: Context) => {
+      try {
+        const message = await this.healthMonitor.getStatusMessage();
+        await ctx.reply(message, { parse_mode: 'Markdown' });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Erro desconhecido';
+        this.logger.warn(`Erro no comando /saude: ${msg}`);
+        await ctx.reply('❌ Não consegui checar a saúde agora.');
+      }
+    };
+    this.bot.command('saude', saude);
+    this.bot.command('status', saude);
   }
 
   private setupMessageHandlers(): void {
