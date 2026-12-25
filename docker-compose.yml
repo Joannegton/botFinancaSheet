@@ -5,23 +5,20 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: registro-gastos-bot
+    container_name: bot-financas-app
     restart: unless-stopped
-    ports:
-      - '${PORT:-3000}:3000'
     env_file:
       - .env
     environment:
       - NODE_ENV=production
-      - GOOGLE_APPLICATION_CREDENTIALS=/app/config/service-account.json
     volumes:
-      # Credenciais Google (read-only para segurança)
-      - ./config/service-account.json:/app/config/service-account.json:ro
       - ./logs:/app/logs
       # Histórico do monitor de saúde (uptime/latência)
       - ./data:/app/data
+    expose:
+      - '3000'
     networks:
-      - app-network
+      - backend
     logging:
       driver: 'json-file'
       options:
@@ -29,5 +26,5 @@ services:
         max-file: '3'
 
 networks:
-  app-network:
-    driver: bridge
+  backend:
+    external: true

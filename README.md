@@ -1,84 +1,72 @@
-# 📊 Sistema de Registro de Gastos via Telegram
+# 📊 Bot de Registro de Gastos via Telegram
 
-Sistema profissional para registro automático de gastos via Telegram Bot com salvamento em Google Sheets para analise e filtros avançados.
+Bot do Telegram para registrar gastos pessoais. Os dados são salvos em **PostgreSQL** (TypeORM).
 
 ## 🎯 Funcionalidades
 
-Para ver a documentação completa de todas as funcionalidades do sistema, acesse:
+- Registrar gastos via chat no Telegram (valor, tipo, forma de pagamento, observação)
+- Categorias e formas de pagamento configuráveis
+- Resumo por período (dia/mês) e configuração de dia de início
+- Monitor de saúde das aplicações da VPS (opcional) com alerta no Telegram
 
-📖 **[FUNCIONALIDADES.md](./FUNCIONALIDADES.md)** - Documentação detalhada com exemplos e casos de uso
-
----
+Documentação detalhada: [FUNCIONALIDADES.md](./FUNCIONALIDADES.md)
 
 ## 📋 Pré-requisitos
 
-### 1. Criar Bot no Telegram
+- Node.js 20+
+- Banco PostgreSQL acessível (na VPS: `postgres-central`, db `bot_financas`)
+- Bot do Telegram (token via `@BotFather`) e seu User ID
 
-1. Abra o Telegram e procure por `@BotFather`
-2. Envie `/newbot`
-3. Escolha um nome e username para seu bot
-4. Copie o **token** fornecido
-5. Para obter seu **User ID**:
-   - Procure por `@userinfobot`
-   - Envie `/start`
-   - Copie o **Id** mostrado
-
-### 2. Configurar Google Sheets
-
-- Siga os passos indicados em [configurando google sheets](./SETUP_GOOGLE_SHEETS.md)
-
-## 🚀 Instalação
-
-### Docker
+## 🚀 Rodando com Docker
 
 ```bash
-# 1. Copie seu arquivo baixado para a pasta config
-cp /caminho/para/seu/credentials.json config/service-account.json
-
-# 2. Copie o arquivo .env de exemplo
+# 1. Configure o ambiente
 cp .env.example .env
+nano .env  # preencha TELEGRAM_* e DATABASE_*
 
-# 3. Edite o .env com suas credenciais do Telegram
-nano .env
+# 2. Suba
+docker compose up -d --build
 
-# 4. Inicie com Docker Compose
-docker-compose up -d --build
-
-# 5. Veja os logs
-docker-compose logs -f
+# 3. Logs / saúde
+docker compose logs -f
+curl -s http://localhost:3000/health
 ```
 
-📖 **Para deploy em servidor ou configuração avançada, veja [DEPLOYMENT.md](./DEPLOYMENT.md)**
+O compose desta versão **não publica porta no host** e usa a rede externa `backend` (padrão da VPS). Para rodar isolado localmente, ajuste a rede/ports conforme necessário.
 
 ## ⚙️ Configuração (.env)
 
-Edite o arquivo `.env` com suas credenciais:
+Veja `.env.example` para a lista completa. Principais:
 
 ```env
-# Telegram Bot Configuration
-TELEGRAM_BOT_TOKEN=123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11
-TELEGRAM_USER_ID=123456789
-TELEGRAM_WEBHOOK_SECRET=seu_secret_aleatorio_aqui
+# Telegram
+TELEGRAM_BOT_TOKEN=...
+TELEGRAM_USER_ID=...
 
-# Google Sheets Configuration
-# Path DENTRO do container (não altere)
-GOOGLE_APPLICATION_CREDENTIALS=/app/config/service-account.json
-GOOGLE_SHEETS_SPREADSHEET_ID=1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms
-GOOGLE_SHEETS_SHEET_NAME=Gastos
+# Banco (PostgreSQL)
+DATABASE_URL=postgresql://bot_financas_app:SENHA@postgres-central:5432/bot_financas
+# ou DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD/DB_NAME
+DB_SYNCHRONIZE=false   # true só no primeiro deploy para criar as tabelas
 
-# Application
+# App
 NODE_ENV=production
 PORT=3000
 ```
 
-## 🛠️ Stack Tecnológica
+> Nunca versione o `.env` nem exponha segredos.
 
-- **Node.js 20** (LTS)
-- **TypeScript 5.3**
-- **NestJS 10** - Framework backend
-- **Telegraf 4.16** - Bot do Telegram
-- **Google Sheets API** - Armazenamento de dados
-- **Docker** - Containerização
+## 🗄️ Banco de dados
+
+O schema é gerenciado pelo TypeORM. Para o **primeiro deploy** (banco vazio) você pode subir com `DB_SYNCHRONIZE=true` para criar as tabelas automaticamente e depois voltar para `false`. Em evolução de schema, prefira migrations.
+
+Tabelas: `gastos`, `categorias`, `formas_pagamento`, `config`.
+
+## 🛠️ Stack
+
+- Node.js 20 / TypeScript / NestJS 10
+- Telegraf (Telegram, polling)
+- TypeORM + PostgreSQL (`pg`)
+- Docker
 
 ## 📄 Licença
 
