@@ -87,3 +87,38 @@ nestJs/
 ```
 
 ---
+
+---
+
+## 🩺 Monitor de saúde (VPS)
+
+Cron interno checa auth, portfólio, Morada (`/healthz`) e Postgres (TCP),
+alerta no Telegram só quando algo cai (após `HEALTH_FAILURE_THRESHOLD`
+falhas seguidas) e quando recupera. O resumo da falha é feito pelo
+OpenCode CLI local (`opencode run`, sem shell, com timeout), reusando o
+login/modelo gratuito já configurado na VPS — sem chave de API nova.
+Nenhum log cru vai para a IA (filtro de segredos) e não há Docker
+socket montado.
+
+Para o resumo funcionar, o binário `opencode` precisa estar acessível
+onde o bot roda, com a autenticação dele: instale o OpenCode na imagem
+do bot ou monte o binário + a config/auth do usuário da VPS
+(`~/.config/opencode` e `~/.local/share/opencode`) no container, no
+`HOME` do usuário `nestjs`. Se o CLI não estiver acessível, der erro ou
+estourar `OPENCODE_TIMEOUT_MS`, o alerta sai sem resumo — o monitor não
+depende dele. Variáveis `OPENCODE_*`: ver `.env.example`.
+
+Na VPS, o container precisa estar na rede externa `backend` para alcançar
+`auth-server`, `portfolio-app` e `postgres-central` pelo nome. No compose
+da stack (`/srv/stacks/bot-financa`), adicione ao serviço:
+
+```yaml
+    networks:
+      - backend
+networks:
+  backend:
+    external: true
+```
+
+Variáveis: ver bloco "Monitor de saúde" no `.env.example`.
+Desligar: `HEALTH_MONITOR_ENABLED=false`.
