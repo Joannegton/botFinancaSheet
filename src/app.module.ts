@@ -2,10 +2,6 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { HealthController } from './HealthController';
 import { TelegramBotService } from '@infrastructure/bots/TelegramBotService';
-import { GoogleSheetsRepository } from '@infrastructure/sheets/GoogleSheetsRepository';
-import { CategoriasGoogleSheetsRepository } from '@infrastructure/sheets/CategoriasGoogleSheetsRepository';
-import { FormasPagamentoGoogleSheetsRepository } from '@infrastructure/sheets/FormasPagamentoGoogleSheetsRepository';
-import { ConfigGoogleSheetsRepository } from '@infrastructure/sheets/ConfigGoogleSheetsRepository';
 import { MessageParser } from '@application/parsers/MessageParser';
 import { RegistrarGasto } from '@application/use-cases/RegistrarGasto';
 import { GerenciarCategorias } from '@application/use-cases/GerenciarCategorias';
@@ -14,6 +10,11 @@ import { GerenciarConfig } from '@application/use-cases/GerenciarConfig';
 import { SchedulerService } from '@application/services/SchedulerService';
 import { DocumentacaoController } from './app/documentacao.controller';
 import { HealthMonitorModule } from './health-monitor/health-monitor.module';
+import { DatabaseModule } from '@infrastructure/database/database.module';
+import { GastoTypeOrmRepository } from '@infrastructure/database/repositories/gasto.typeorm.repository';
+import { CategoriasTypeOrmRepository } from '@infrastructure/database/repositories/categorias.typeorm.repository';
+import { FormasPagamentoTypeOrmRepository } from '@infrastructure/database/repositories/formas-pagamento.typeorm.repository';
+import { ConfigTypeOrmRepository } from '@infrastructure/database/repositories/config.typeorm.repository';
 
 @Module({
   imports: [
@@ -21,25 +22,26 @@ import { HealthMonitorModule } from './health-monitor/health-monitor.module';
       isGlobal: true,
       envFilePath: '.env',
     }),
+    DatabaseModule,
     HealthMonitorModule,
   ],
   controllers: [HealthController, DocumentacaoController],
   providers: [
     {
       provide: 'IGastoRepository',
-      useClass: GoogleSheetsRepository,
+      useExisting: GastoTypeOrmRepository,
     },
     {
       provide: 'ICategoriasRepository',
-      useClass: CategoriasGoogleSheetsRepository,
+      useExisting: CategoriasTypeOrmRepository,
     },
     {
       provide: 'IFormasPagamentoRepository',
-      useClass: FormasPagamentoGoogleSheetsRepository,
+      useExisting: FormasPagamentoTypeOrmRepository,
     },
     {
       provide: 'IConfigRepository',
-      useClass: ConfigGoogleSheetsRepository,
+      useExisting: ConfigTypeOrmRepository,
     },
     TelegramBotService,
     RegistrarGasto,

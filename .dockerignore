@@ -13,12 +13,6 @@ README.md
 coverage
 .nyc_output
 
-# Credentials (montadas via volume)
-config/
-credentials.json
-*.pem
-*.key
-
 # Documentation
 FUNCIONALIDADES.md
 DEPLOYMENT.md
@@ -27,3 +21,6 @@ SETUP_GOOGLE_SHEETS.md
 
 # Logs (montados via volume)
 logs/
+
+# Local data
+data/
